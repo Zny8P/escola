@@ -102,30 +102,36 @@
             <div id="flashcard-viewer" class="flashcard-viewer hidden">
                 <button id="flashcard-back-to-menu" class="flashcard-back-to-menu hidden" type="button">← Arquivo de evidências</button>
                 <p id="flashcard-load-message" class="flashcard-load-message hidden"></p>
-                <div id="flashcard-folder" class="flashcard-folder" role="button" tabindex="0"
-                    aria-label="Pasta fechada. Pressione Enter para abrir." aria-pressed="false">
-                    <div class="flashcard-folder-inside">
-                        <div class="flashcard-back-content">
-                            <div class="flashcard-answer-copy">
-                                <span class="flashcard-section-label">RESPOSTA</span>
-                                <p id="flashcard-answer"></p>
-                            </div>
-                            <img id="flashcard-image" alt="">
-                            <div class="flashcard-content-copy">
-                                <span class="flashcard-section-label">INVESTIGAÇÃO</span>
-                                <p id="flashcard-content"></p>
+                <div id="flashcard-folder-stage" class="flashcard-folder-stage">
+                    <div id="flashcard-folder" class="flashcard-folder" role="button" tabindex="0"
+                        aria-label="Pasta fechada. Clique na capa ou pressione Enter para abrir." aria-pressed="false">
+                        <div class="flashcard-folder-inside">
+                            <div class="flashcard-back-content">
+                                <img id="flashcard-image" alt="">
+                                <div class="flashcard-content-copy">
+                                    <span class="flashcard-section-label">INVESTIGAÇÃO</span>
+                                    <p id="flashcard-content"></p>
+                                </div>
                             </div>
                         </div>
-                    </div>
-                    <div id="flashcard-folder-cover" class="flashcard-folder-cover">
-                        <div class="flashcard-cover-face flashcard-cover-front">
-                            <span id="flashcard-title"></span>
-                            <p id="flashcard-question"></p>
+                        <div id="flashcard-folder-cover" class="flashcard-folder-cover">
+                            <div class="flashcard-cover-face flashcard-cover-front">
+                                <span id="flashcard-title"></span>
+                                <p id="flashcard-question"></p>
+                            </div>
+                            <div class="flashcard-cover-face flashcard-cover-back">
+                                <div class="flashcard-answer-copy">
+                                    <span class="flashcard-section-label">RESPOSTA</span>
+                                    <p id="flashcard-answer"></p>
+                                </div>
+                            </div>
                         </div>
-                        <div class="flashcard-cover-face flashcard-cover-back"></div>
+                        <span class="flashcard-instructions">
+                            <span class="flashcard-mouse-instructions">Passe o mouse sobre uma folha para centralizá-la • Espaço para sair</span>
+                            <span class="flashcard-touch-instructions">Aperte espaço para sair</span>
+                        </span>
+                        <button id="flashcard-mobile-close" type="button" aria-label="Fechar flashcard">X</button>
                     </div>
-                    <span class="flashcard-instructions">Aperte espaço para sair</span>
-                    <button id="flashcard-mobile-close" type="button" aria-label="Fechar flashcard">X</button>
                 </div>
             </div>
         </div>

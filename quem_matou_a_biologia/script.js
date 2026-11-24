@@ -7,7 +7,11 @@ const interactionBubble = document.getElementById('intereaction-bubble');
 const dialogBox = document.getElementById('dialog-box');
 const dialogText = document.getElementById('dialog-text');
 const flashcardOverlay = document.getElementById('flashcard-overlay');
+const flashcardFolderStage = document.getElementById('flashcard-folder-stage');
 const flashcardFolder = document.getElementById('flashcard-folder');
+const flashcardFolderInside = flashcardFolder.querySelector('.flashcard-folder-inside');
+const flashcardFolderCover = document.getElementById('flashcard-folder-cover');
+const flashcardFolderCoverBack = flashcardFolderCover.querySelector('.flashcard-cover-back');
 const flashcardMobileClose = document.getElementById('flashcard-mobile-close');
 const flashcardViewer = document.getElementById('flashcard-viewer');
 const flashcardLoadMessage = document.getElementById('flashcard-load-message');
@@ -423,9 +427,10 @@ async function openFlashcard(evidence_id, from_menu = false) {
     interactionBubble.classList.add('hidden');
     current_evidence_id = evidence_id;
     flashcardFolder.classList.remove('is-open');
+    delete flashcardFolder.dataset.focusedPage;
     flashcardFolder.classList.add('hidden');
     flashcardFolder.setAttribute('aria-pressed', 'false');
-    flashcardFolder.setAttribute('aria-label', 'Pasta fechada. Pressione Enter para abrir.');
+    flashcardFolder.setAttribute('aria-label', 'Pasta fechada. Clique na capa ou pressione Enter para abrir.');
     flashcardOverlay.classList.remove('hidden');
     flashcardOverlay.setAttribute('aria-hidden', 'false');
     evidenceMenuButton.setAttribute('aria-expanded', 'false');
@@ -465,9 +470,8 @@ function closeFlashcard() {
     flashcardOverlay.setAttribute('aria-hidden', 'true');
     evidenceMenuPanel.classList.add('hidden');
     flashcardViewer.classList.add('hidden');
-    flashcardFolder.classList.remove('is-open');
+    closeFlashcardFolder();
     flashcardFolder.classList.add('hidden');
-    flashcardFolder.setAttribute('aria-pressed', 'false');
     evidenceMenuButton.setAttribute('aria-expanded', 'false');
     keys.e = false;
     keys.E = false;
@@ -476,22 +480,64 @@ function closeFlashcard() {
     keys[' '] = false;
 }
 
-function toggleFlashcardFolder() {
-    const isOpen = flashcardFolder.classList.toggle('is-open');
-    flashcardFolder.setAttribute('aria-pressed', String(isOpen));
+function closeFlashcardFolder() {
+    flashcardFolder.classList.remove('is-open');
+    delete flashcardFolder.dataset.focusedPage;
+    flashcardFolder.setAttribute('aria-pressed', 'false');
     flashcardFolder.setAttribute(
         'aria-label',
-        isOpen
-            ? `Pasta aberta. Pressione Enter para fechar. ${flashcardTitle.textContent}`
-            : `Pasta fechada. Pressione Enter para abrir. ${flashcardTitle.textContent}`
+        `Pasta fechada. Clique na capa ou pressione Enter para abrir. Clique fora para sair. ${flashcardTitle.textContent}`
     );
 }
 
-flashcardFolder.addEventListener('click', toggleFlashcardFolder);
+function openFlashcardFolder() {
+    if (flashcardFolder.classList.contains('is-open')) {
+        return;
+    }
+
+    flashcardFolder.classList.add('is-open');
+    delete flashcardFolder.dataset.focusedPage;
+    flashcardFolder.setAttribute('aria-pressed', 'true');
+    flashcardFolder.setAttribute(
+        'aria-label',
+        `Pasta aberta. Clique fora para fechar a pasta. ${flashcardTitle.textContent}`
+    );
+}
+
+flashcardFolderCover.addEventListener('click', openFlashcardFolder);
+flashcardFolderStage.addEventListener('pointermove', (event) => {
+    if (event.pointerType !== 'mouse' || !flashcardFolder.classList.contains('is-open')) {
+        delete flashcardFolder.dataset.focusedPage;
+        return;
+    }
+
+    if (flashcardFolderCoverBack.contains(event.target)) {
+        flashcardFolder.dataset.focusedPage = 'cover-back';
+    } else if (flashcardFolderInside.contains(event.target)) {
+        flashcardFolder.dataset.focusedPage = 'content';
+    } else if (event.target !== flashcardFolderStage) {
+        delete flashcardFolder.dataset.focusedPage;
+    }
+});
+flashcardFolderStage.addEventListener('pointerleave', () => {
+    delete flashcardFolder.dataset.focusedPage;
+});
+flashcardOverlay.addEventListener('click', (event) => {
+    if (
+        !flashcardViewer.classList.contains('hidden')
+        && (event.target === flashcardOverlay || event.target === flashcardViewer || event.target === flashcardFolderStage)
+    ) {
+        if (flashcardFolder.classList.contains('is-open')) {
+            closeFlashcardFolder();
+        } else {
+            closeFlashcard();
+        }
+    }
+});
 flashcardFolder.addEventListener('keydown', (event) => {
     if (event.key === 'Enter') {
         event.preventDefault();
-        toggleFlashcardFolder();
+        openFlashcardFolder();
     }
 });
 
