@@ -5,7 +5,11 @@ const gameContainer = document.getElementById('game-container');
 const fadeOverlay = document.getElementById('fade-overlay');
 const interactionBubble = document.getElementById('intereaction-bubble');
 const dialogBox = document.getElementById('dialog-box');
+const dialogHint = document.getElementById('dialog-hint');
 const dialogText = document.getElementById('dialog-text');
+const interrogationLighting = document.getElementById('interrogation-lighting');
+const interrogationFeedback = document.getElementById('interrogation-feedback');
+const touchControls = document.getElementById('touch-controls');
 const flashcardOverlay = document.getElementById('flashcard-overlay');
 const flashcardFolderStage = document.getElementById('flashcard-folder-stage');
 const flashcardFolder = document.getElementById('flashcard-folder');
@@ -28,6 +32,13 @@ const evidenceMenuMessage = document.getElementById('evidence-menu-message');
 const evidenceMenuEmpty = document.getElementById('evidence-menu-empty');
 const evidenceCarousel = document.getElementById('evidence-carousel');
 const evidenceCarouselTrack = document.getElementById('evidence-carousel-track');
+const exitIncompleteMessage = document.getElementById('exit-incomplete-message');
+const exitChoiceOverlay = document.getElementById('exit-choice-overlay');
+const exitChoiceYes = document.getElementById('exit-choice-yes');
+const exitChoiceNo = document.getElementById('exit-choice-no');
+const gameEndScreen = document.getElementById('game-end-screen');
+const restartGameButton = document.getElementById('restart-game-button');
+const viewEvidenceButton = document.getElementById('view-evidence-button');
 const flyParticleContainer = document.getElementById('fly-particles');
 
 const flyParticleCount = 4;
@@ -89,6 +100,14 @@ let is_transitioning = false;
 let door_cooldown = false; // Evita entrar/sair repetidamente segurando W
 let is_in_dialog = false;  // Trava o movimento durante o diálogo
 let is_in_flashcard = false;
+let is_in_exit_choice = false;
+let exit_interaction_locked = false;
+let is_in_final_cutscene = false;
+let is_game_ended = false;
+let is_interrogation_transitioning = false;
+let interrogation_steps = [];
+let interrogation_step_index = 0;
+let active_interrogation_npc = null;
 
 const zone_bounds = {
     'main':     { minX: 0,    maxX: 2000 },
@@ -137,13 +156,36 @@ const npc_dialogue_files = {
     lazaro: 'speechs/lazaro.json',
     biologia: 'speechs/biologia.json'
 };
+const interrogation_files = {
+    zny: 'speechs/zny_interrogation.json',
+    nemo: 'speechs/nemo_interrogation.json',
+    lazaro: 'speechs/lazaro_interrogation.json'
+};
+const interrogation_order = ['zny', 'nemo', 'lazaro'];
+const interrogation_names = {
+    zny: 'Zny',
+    nemo: 'Nemo',
+    lazaro: 'Lázaro'
+};
 const npc_dialogue_cache = {};
 const evidence_files = {
     'crime-weapon': 'flashcards/crime-weapon.json',
     biologia: 'flashcards/biologia.json',
+    biologia2: 'flashcards/biologia2.json',
+    nemo: 'flashcards/Policia_forense.json',
+    lazaro: 'flashcards/lazaro.json',
     zny: 'flashcards/zny.json'
 };
+const dialogue_evidence_ids = {
+    nemo: ['nemo'],
+    zny: ['zny'],
+    lazaro: ['lazaro'],
+    biologia: ['biologia', 'biologia2']
+};
+const required_clue_ids = ['crime-weapon', 'nemo', 'zny', 'lazaro', 'biologia', 'biologia2'];
+const discovered_clue_ids = new Set();
 const evidence_cache = {};
+const evidence_collection_promises = {};
 const collected_evidence = [];
 let current_evidence_id = null;
 
@@ -184,6 +226,32 @@ async function loadNpcDialogue(npc_id) {
     return data;
 }
 
+async function loadInterrogation(npc_id) {
+    const dialogue_file = interrogation_files[npc_id];
+    if (!dialogue_file) {
+        throw new Error(`Arquivo de interrogatório não definido para "${npc_id}".`);
+    }
+
+    const response = await fetch(dialogue_file);
+    if (!response.ok) {
+        throw new Error(`Falha ao carregar "${dialogue_file}": HTTP ${response.status}.`);
+    }
+
+    const data = await response.json();
+    if (
+        !data ||
+        typeof data.question !== 'string' ||
+        !data.question.trim() ||
+        typeof data.answer !== 'string' ||
+        !data.answer.trim() ||
+        typeof data.correct !== 'boolean'
+    ) {
+        throw new Error(`Formato inválido em "${dialogue_file}".`);
+    }
+
+    return data;
+}
+
 async function loadEvidenceCard(evidence_id) {
     if (evidence_cache[evidence_id]) {
         return evidence_cache[evidence_id];
@@ -221,11 +289,29 @@ async function collectEvidence(evidence_id) {
         return found;
     }
 
-    const evidence = await loadEvidenceCard(evidence_id);
-    collected_evidence.push(evidence);
-    updateEvidenceMenuButton();
-    evidenceMenuMessage.classList.add('hidden');
-    return evidence;
+    if (evidence_collection_promises[evidence_id]) {
+        return evidence_collection_promises[evidence_id];
+    }
+
+    const collection = (async () => {
+        const evidence = await loadEvidenceCard(evidence_id);
+        const existing = collected_evidence.find((item) => item.id === evidence_id);
+        if (existing) {
+            return existing;
+        }
+
+        collected_evidence.push(evidence);
+        updateEvidenceMenuButton();
+        evidenceMenuMessage.classList.add('hidden');
+        return evidence;
+    })();
+
+    evidence_collection_promises[evidence_id] = collection;
+    try {
+        return await collection;
+    } finally {
+        delete evidence_collection_promises[evidence_id];
+    }
 }
 
 function renderEvidenceMenu() {
@@ -300,6 +386,7 @@ function toggleEvidenceMenu() {
 
 // Lista de elementos interativos (Personagens e Portas)
 const interactables = [
+    { type: 'exit', id: 'exit', zone: 'main', x: 0, y: 50, width: 81, height: 136, extra_reach: 0 },
     // Personagens (com margem de proximidade maior / bônus de alcance)
     { type: 'npc', id: 'nemo', zone: 'main', x: 300, y: 50, width: 22, height: 96, extra_reach: 40 },
     { type: 'npc', id: 'zny', zone: 'main', x: 1500, y: 350, width: 22, height: 96, extra_reach: 40 },
@@ -375,6 +462,196 @@ function updateFlyParticles() {
     }
 }
 
+function showExitIncompleteMessage() {
+    exitIncompleteMessage.classList.remove('show');
+    void exitIncompleteMessage.offsetWidth;
+    exitIncompleteMessage.setAttribute('aria-hidden', 'false');
+    exitIncompleteMessage.classList.add('show');
+}
+
+function openExitChoice() {
+    is_in_exit_choice = true;
+    exitChoiceOverlay.classList.remove('hidden');
+    exitChoiceOverlay.setAttribute('aria-hidden', 'false');
+    interactionBubble.classList.add('hidden');
+    exitChoiceYes.focus();
+}
+
+function closeExitChoice() {
+    is_in_exit_choice = false;
+    exitChoiceOverlay.classList.add('hidden');
+    exitChoiceOverlay.setAttribute('aria-hidden', 'true');
+}
+
+function positionInterrogationCharacters(npc_id) {
+    current_zone = 'main';
+    playerx = 300;
+    playery = 50;
+    velocityY = 0;
+    scaleX = 1;
+    scaleY = 1;
+    camerax = 0;
+    cameray = 0;
+    world.style.left = '0px';
+    world.style.bottom = '0px';
+    player.style.left = `${playerx}px`;
+    player.style.bottom = `${playery}px`;
+    player.style.transform = 'scaleX(1)';
+
+    for (const id of interrogation_order) {
+        const character = document.getElementById(id);
+        character.style.left = '430px';
+        character.style.bottom = '50px';
+        character.style.transform = 'scaleX(-1)';
+        character.style.transformOrigin = 'bottom center';
+        character.style.display = id === npc_id ? 'block' : 'none';
+    }
+
+    active_interrogation_npc = npc_id;
+}
+
+function renderInterrogationStep() {
+    const step = interrogation_steps[interrogation_step_index];
+    interrogationFeedback.classList.add('hidden');
+    interrogationFeedback.classList.remove('correct', 'incorrect');
+    interrogationFeedback.setAttribute('aria-hidden', 'true');
+
+    if (step.type === 'feedback') {
+        const feedback_is_correct = step.correct;
+        interrogationFeedback.textContent = feedback_is_correct
+            ? 'Correto'
+            : 'Incorreto';
+        interrogationFeedback.classList.add(feedback_is_correct ? 'correct' : 'incorrect');
+        interrogationFeedback.classList.remove('hidden');
+        interrogationFeedback.setAttribute('aria-hidden', 'false');
+        dialogText.textContent = '';
+        return;
+    }
+
+    dialogText.textContent = step.text;
+}
+
+function finishInterrogation() {
+    is_game_ended = true;
+    is_in_final_cutscene = false;
+    dialogBox.classList.add('hidden');
+    interrogationFeedback.classList.add('hidden');
+    fadeOverlay.classList.add('active');
+    setTimeout(() => {
+        gameEndScreen.classList.remove('hidden');
+        gameEndScreen.setAttribute('aria-hidden', 'false');
+        restartGameButton.focus();
+    }, 250);
+}
+
+function advanceInterrogation() {
+    if (!is_in_final_cutscene || is_interrogation_transitioning) {
+        return;
+    }
+
+    interrogation_step_index++;
+    if (interrogation_step_index >= interrogation_steps.length) {
+        finishInterrogation();
+        return;
+    }
+
+    const next_step = interrogation_steps[interrogation_step_index];
+    if (next_step.npc_id !== active_interrogation_npc) {
+        is_interrogation_transitioning = true;
+        dialogBox.classList.add('hidden');
+        fadeOverlay.classList.add('active');
+        setTimeout(() => {
+            positionInterrogationCharacters(next_step.npc_id);
+            renderInterrogationStep();
+            dialogBox.classList.remove('hidden');
+            fadeOverlay.classList.remove('active');
+            setTimeout(() => {
+                is_interrogation_transitioning = false;
+            }, 250);
+        }, 250);
+        return;
+    }
+
+    renderInterrogationStep();
+}
+
+async function startInterrogation() {
+    if (is_in_final_cutscene || is_game_ended) {
+        return;
+    }
+
+    closeExitChoice();
+    is_in_final_cutscene = true;
+    is_interrogation_transitioning = true;
+    interactionBubble.classList.add('hidden');
+    evidenceMenuButton.classList.add('hidden');
+    touchControls.classList.add('hidden');
+    fadeOverlay.classList.add('active');
+
+    try {
+        const interrogations = {};
+        for (const npc_id of interrogation_order) {
+            interrogations[npc_id] = await loadInterrogation(npc_id);
+        }
+
+        await new Promise((resolve) => setTimeout(resolve, 250));
+        interrogation_steps = [];
+        for (const npc_id of interrogation_order) {
+            const interrogation = interrogations[npc_id];
+            interrogation_steps.push({
+                npc_id,
+                text: `Detetive: ${interrogation.question}`
+            });
+            interrogation_steps.push({
+                npc_id,
+                text: `${interrogation_names[npc_id]}: ${interrogation.answer}`
+            });
+            if (npc_id === 'lazaro') {
+                interrogation_steps.push(
+                    { npc_id, text: 'Detetive: ...' },
+                    { npc_id, text: 'Lázaro: ...' }
+                );
+            }
+            interrogation_steps.push({
+                npc_id,
+                type: 'feedback',
+                correct: interrogation.correct
+            });
+        }
+        interrogation_steps.push({
+            npc_id: 'lazaro',
+            text: 'Declaro Lazaro o culpado!!, ele matou a biologia... Duas vezes!!'
+        });
+
+        interrogation_step_index = 0;
+        positionInterrogationCharacters(interrogation_steps[0].npc_id);
+        dialogHint.textContent = 'Aperte espaço para continuar';
+        gameContainer.classList.add('dialog-open');
+        dialogBox.classList.remove('hidden');
+        interrogationLighting.classList.add('active');
+        interrogationLighting.setAttribute('aria-hidden', 'false');
+        renderInterrogationStep();
+        fadeOverlay.classList.remove('active');
+        setTimeout(() => {
+            is_interrogation_transitioning = false;
+        }, 250);
+    } catch (error) {
+        console.error('Não foi possível carregar os dados do interrogatório.', error);
+        is_in_final_cutscene = false;
+        is_interrogation_transitioning = false;
+        fadeOverlay.classList.remove('active');
+        interrogationLighting.classList.remove('active');
+        interrogationLighting.setAttribute('aria-hidden', 'true');
+        evidenceMenuButton.classList.remove('hidden');
+        touchControls.classList.remove('hidden');
+        dialogHint.textContent = 'Aperte espaço para sair';
+        dialogText.textContent = 'Não foi possível carregar o interrogatório. Abra o jogo usando um servidor local.';
+        dialogBox.classList.remove('hidden');
+        gameContainer.classList.add('dialog-open');
+        is_in_dialog = true;
+    }
+}
+
 async function startDialogue(npc_id) {
     is_in_dialog = true;
     velocityY = 0;
@@ -383,9 +660,10 @@ async function startDialogue(npc_id) {
     dialogText.textContent = 'Carregando...';
     dialogBox.classList.remove('hidden');
 
-    if (evidence_files[npc_id]) {
-        collectEvidence(npc_id).catch((error) => {
-            console.error(`Não foi possível registrar a evidência de "${npc_id}".`, error);
+    for (const evidence_id of dialogue_evidence_ids[npc_id] || []) {
+        discovered_clue_ids.add(evidence_id);
+        collectEvidence(evidence_id).catch((error) => {
+            console.error(`Não foi possível registrar a evidência de "${evidence_id}".`, error);
             evidenceMenuMessage.textContent = 'Uma evidência não pôde ser carregada. Abra o jogo usando um servidor local.';
             evidenceMenuMessage.classList.remove('hidden');
         });
@@ -549,6 +827,13 @@ flashcardMobileClose.addEventListener('click', (event) => {
 evidenceMenuButton.addEventListener('click', toggleEvidenceMenu);
 document.getElementById('evidence-menu-close').addEventListener('click', closeFlashcard);
 flashcardBackToMenu.addEventListener('click', openEvidenceMenu);
+exitChoiceYes.addEventListener('click', startInterrogation);
+exitChoiceNo.addEventListener('click', closeExitChoice);
+restartGameButton.addEventListener('click', () => window.location.reload());
+viewEvidenceButton.addEventListener('click', openEvidenceMenu);
+exitIncompleteMessage.addEventListener('animationend', () => {
+    exitIncompleteMessage.setAttribute('aria-hidden', 'true');
+});
 document.getElementById('evidence-carousel-prev').addEventListener('click', () => {
     evidenceCarouselTrack.scrollBy({ left: -200, behavior: 'smooth' });
 });
@@ -591,6 +876,10 @@ function enterDoorFromList(item) {
 // Objeto para rastrear as teclas pressionadas
 const keys = {};
 
+function hasFoundAllClues() {
+    return required_clue_ids.every((clue_id) => discovered_clue_ids.has(clue_id));
+}
+
 function blurFocusedButton() {
     if (document.activeElement instanceof HTMLButtonElement) {
         document.activeElement.blur();
@@ -626,6 +915,9 @@ for (const button of touchControlButtons) {
                 if (key === 'ArrowUp') {
                     door_cooldown = false;
                 }
+                if (key === 'e') {
+                    exit_interaction_locked = false;
+                }
             }
         }, 75);
     });
@@ -636,6 +928,9 @@ for (const button of touchControlButtons) {
             keys[key] = false;
             if (key === 'ArrowUp') {
                 door_cooldown = false;
+            }
+            if (key === 'e') {
+                exit_interaction_locked = false;
             }
         }
     });
@@ -657,6 +952,23 @@ window.addEventListener('keydown', (e) => {
             e.preventDefault();
             closeFlashcard();
             blurFocusedButton();
+        }
+        return;
+    }
+
+    if (is_game_ended) {
+        if (e.key === ' ') {
+            e.preventDefault();
+        }
+        return;
+    }
+
+    if (is_in_final_cutscene) {
+        if (e.key === ' ') {
+            e.preventDefault();
+            if (!e.repeat) {
+                advanceInterrogation();
+            }
         }
         return;
     }
@@ -684,6 +996,9 @@ window.addEventListener('keyup', (e) => {
     if (e.key === 'w' || e.key === 'W' || e.key === 'ArrowUp') {
         door_cooldown = false;
     }
+    if (e.key === 'e' || e.key === 'E') {
+        exit_interaction_locked = false;
+    }
 });
 
 document.addEventListener('pointerdown', (event) => {
@@ -710,10 +1025,19 @@ document.addEventListener('click', (event) => {
 function gameLoop() {
     updateFlyParticles();
     const activeItem = getActiveInteractable();
-    updateNpcAnimations(activeItem);
+    if (!is_in_final_cutscene && !is_game_ended) {
+        updateNpcAnimations(activeItem);
+    }
 
     // Trava a movimentação durante transição ou diálogo
-    if (is_transitioning || is_in_dialog || is_in_flashcard) {
+    if (
+        is_transitioning ||
+        is_in_dialog ||
+        is_in_flashcard ||
+        is_in_exit_choice ||
+        is_in_final_cutscene ||
+        is_game_ended
+    ) {
         interactionBubble.classList.add('hidden');
         requestAnimationFrame(gameLoop);
         return;
@@ -740,11 +1064,23 @@ function gameLoop() {
             enterDoorFromList(activeItem);
             requestAnimationFrame(gameLoop);
             return;
+        } else if (activeItem.type === 'exit' && interact_pressed && !exit_interaction_locked) {
+            exit_interaction_locked = true;
+            keys.e = false;
+            keys.E = false;
+            if (hasFoundAllClues()) {
+                openExitChoice();
+            } else {
+                showExitIncompleteMessage();
+            }
+            requestAnimationFrame(gameLoop);
+            return;
         } else if (activeItem.type === 'npc' && interact_pressed) {
             startDialogue(activeItem.id);
             requestAnimationFrame(gameLoop);
             return;
         } else if (activeItem.type === 'item' && interact_pressed) {
+            discovered_clue_ids.add(activeItem.id);
             openFlashcard(activeItem.id);
             requestAnimationFrame(gameLoop);
             return;

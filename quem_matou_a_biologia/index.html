@@ -59,6 +59,8 @@
             <!-- Porta Quarto da Biologia (1º andar, perto da parede esquerda) -->
             <div id="door-biologia-in-frame" class="door-frame"></div>
             <div id="door-biologia-in" class="door"></div>
+            <div id="exit-frame" class="door-frame" aria-hidden="true"></div>
+            <div id="exit-door" class="door" aria-hidden="true"></div>
 
             <!--  Os Suspeitos — Zny, Nemo, Lázaro e Biologia  -->
             <div id="zny" class="sprite"></div>
@@ -72,10 +74,25 @@
             <div id="player" class="sprite"></div>
         </div>
 
+        <div id="interrogation-lighting" aria-hidden="true"></div>
+
         <!--  Caixa de Diálogo (Placeholder)  -->
         <div id="dialog-box" class="hidden">
             <span id="dialog-hint" class="dialog-hint">Aperte espaço para sair</span>
             <div id="dialog-text"></div>
+        </div>
+        <div id="interrogation-feedback" class="hidden" aria-live="polite" aria-hidden="true"></div>
+
+        <div id="exit-incomplete-message" aria-live="polite" aria-hidden="true">Já vai sair? Sua investigação ainda não acabou!</div>
+
+        <div id="exit-choice-overlay" class="hidden" aria-hidden="true">
+            <section class="exit-choice-panel" role="dialog" aria-modal="true" aria-labelledby="exit-choice-question">
+                <h2 id="exit-choice-question">Já descobriu o culpado?</h2>
+                <div class="exit-choice-buttons">
+                    <button id="exit-choice-yes" type="button">Sim!</button>
+                    <button id="exit-choice-no" type="button">Não...</button>
+                </div>
+            </section>
         </div>
 
         <button id="evidence-menu-button" type="button" aria-controls="evidence-menu-panel" aria-expanded="false">
@@ -113,6 +130,7 @@
                                     <p id="flashcard-content"></p>
                                 </div>
                             </div>
+
                         </div>
                         <div id="flashcard-folder-cover" class="flashcard-folder-cover">
                             <div class="flashcard-cover-face flashcard-cover-front">
@@ -125,9 +143,10 @@
                                     <p id="flashcard-answer"></p>
                                 </div>
                             </div>
+
                         </div>
                         <span class="flashcard-instructions">
-                            <span class="flashcard-mouse-instructions">Passe o mouse sobre uma folha para centralizá-la • Espaço para sair</span>
+                            <span class="flashcard-mouse-instructions">• Espaço para sair</span>
                             <span class="flashcard-touch-instructions">Aperte espaço para sair</span>
                         </span>
                         <button id="flashcard-mobile-close" type="button" aria-label="Fechar flashcard">X</button>
@@ -135,7 +154,24 @@
                 </div>
             </div>
         </div>
+
+        <div id="game-end-screen" class="hidden" aria-hidden="true">
+            <section class="game-end-panel" role="dialog" aria-modal="true" aria-labelledby="game-end-title">
+                <h1 id="game-end-title">THX for playing :3</h1>
+                <div class="game-end-buttons">
+                    <button id="restart-game-button" type="button">Recomeçar</button>
+                    <button id="view-evidence-button" type="button">Ver flashcards</button>
+                </div>
+            </section>
+        </div>
     </div>
+
+    <aside id="controls-legend" aria-label="Legenda de controles">
+        <p><strong>AD e setas:</strong> movimento</p>
+        <p><strong>E:</strong> interagir</p>
+        <p><strong>WS e setas:</strong> subir e descer a escada</p>
+        <p><strong>W ou seta p/ cima:</strong> entrar em portas</p>
+    </aside>
 
     <div id="touch-controls" aria-label="Controles do jogo">
         <div class="touch-control-group">
